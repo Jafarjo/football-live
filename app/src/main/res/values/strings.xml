@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Футбол Live</string>
+    <string name="sign_in_with_google">Войти через Google</string>
+    <string name="auth_subtitle">Управляй своей командой, создавай чемпионаты и следи за матчами онлайн</string>
+    <string name="nav_matches">Матчи</string>
+    <string name="nav_leagues">Лиги</string>
+    <string name="nav_teams">Команды</string>
+    <string name="nav_profile">Профиль</string>
+    <string name="cd_stadium_hero">Футбольный стадион вечером</string>
+    <string name="cd_team_logo">Логотип команды</string>
+    <string name="cd_back">Назад</string>
+    <string name="cd_add">Добавить</string>
+    <string name="cd_notifications">Уведомления о матчах</string>
+    <string name="cd_player_photo">Фото игрока</string>
+</resources>
