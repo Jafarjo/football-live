@@ -1,0 +1,187 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile with gamification XP and level.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "xp": { "type": "integer", "description": "Accumulated experience points." },
+        "level": { "type": "integer", "description": "Current user level." },
+        "teamsCreated": { "type": "integer", "description": "Count of created teams." },
+        "leaguesCreated": { "type": "integer", "description": "Count of created leagues." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "xp", "level", "teamsCreated", "leaguesCreated", "createdAt", "updatedAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Globally unique football team owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the team owner." },
+        "ownerName": { "type": "string", "description": "Display name of the team owner." },
+        "name": { "type": "string", "description": "Unique team name." },
+        "normalizedName": { "type": "string", "description": "Lowercase trimmed team name." },
+        "city": { "type": "string", "description": "Home city of the team." },
+        "crestColorHex": { "type": "string", "description": "Hex color of the team crest." },
+        "crestIcon": { "type": "string", "description": "Crest emblem key.", "enum": ["SHIELD", "TROPHY", "STAR", "BOLT", "FLAME", "CROWN", "BALL"] },
+        "logoBase64": { "type": "string", "description": "Optional compressed Base64 JPEG logo from Photo Picker." },
+        "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "ownerName", "name", "normalizedName", "city", "crestColorHex", "crestIcon", "visibility", "createdAt", "updatedAt"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Football player belonging to a team roster.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "description": "Parent team document ID." },
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the team owner." },
+        "name": { "type": "string", "description": "Player name." },
+        "jerseyNumber": { "type": "integer", "description": "Shirt number (1-99)." },
+        "position": { "type": "string", "description": "Field position.", "enum": ["GK", "DEF", "MID", "FWD"] },
+        "rating": { "type": "integer", "description": "Base player rating (50-99)." },
+        "photoBase64": { "type": "string", "description": "Optional compressed Base64 JPEG photo of the player." },
+        "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["teamId", "ownerId", "name", "jerseyNumber", "position", "rating", "visibility", "createdAt", "updatedAt"]
+    },
+    "League": {
+      "title": "League",
+      "description": "Football championship or cup tournament.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the organizer." },
+        "ownerName": { "type": "string", "description": "Display name of the organizer." },
+        "name": { "type": "string", "description": "Championship name." },
+        "season": { "type": "string", "description": "Season label." },
+        "format": { "type": "string", "description": "Competition format.", "enum": ["LEAGUE", "CUP"] },
+        "roundsMode": { "type": "string", "description": "Round-robin legs.", "enum": ["SINGLE", "DOUBLE"] },
+        "teamIds": { "type": "array", "description": "Participating team IDs." },
+        "status": { "type": "string", "description": "League status.", "enum": ["OPEN", "ACTIVE", "FINISHED"] },
+        "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "ownerName", "name", "season", "format", "roundsMode", "teamIds", "status", "visibility", "createdAt", "updatedAt"]
+    },
+    "LeagueRequest": {
+      "title": "LeagueRequest",
+      "description": "Team request to join a championship.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string", "description": "Target league ID." },
+        "leagueOwnerId": { "type": "string", "description": "Organizer UID of the target league." },
+        "leagueName": { "type": "string", "description": "Target league name." },
+        "teamId": { "type": "string", "description": "Requesting team ID." },
+        "teamOwnerId": { "type": "string", "description": "Owner UID of the requesting team." },
+        "teamName": { "type": "string", "description": "Requesting team name." },
+        "status": { "type": "string", "description": "Request state.", "enum": ["PENDING", "ACCEPTED", "REJECTED"] },
+        "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["leagueId", "leagueOwnerId", "leagueName", "teamId", "teamOwnerId", "teamName", "status", "visibility", "createdAt", "updatedAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Scheduled, live, or finished football match.",
+      "type": "object",
+      "properties": {
+        "leagueId": { "type": "string", "description": "Parent league ID." },
+        "leagueOwnerId": { "type": "string", "description": "Organizer UID." },
+        "leagueName": { "type": "string", "description": "Parent league name." },
+        "homeTeamId": { "type": "string", "description": "Home team ID." },
+        "awayTeamId": { "type": "string", "description": "Away team ID." },
+        "homeTeamName": { "type": "string", "description": "Home team name." },
+        "awayTeamName": { "type": "string", "description": "Away team name." },
+        "homeScore": { "type": "integer", "description": "Home team goals." },
+        "awayScore": { "type": "integer", "description": "Away team goals." },
+        "status": { "type": "string", "description": "Match state.", "enum": ["PLANNED", "LIVE", "FINISHED"] },
+        "roundNumber": { "type": "integer", "description": "Round number." },
+        "roundLabel": { "type": "string", "description": "Round label (e.g. Тур 1, Финал)." },
+        "minute": { "type": "integer", "description": "Current match minute." },
+        "penaltyWinnerTeamId": { "type": "string", "description": "Optional cup penalty winner team ID." },
+        "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["leagueId", "leagueOwnerId", "leagueName", "homeTeamId", "awayTeamId", "homeTeamName", "awayTeamName", "homeScore", "awayScore", "status", "roundNumber", "roundLabel", "minute", "visibility", "createdAt", "updatedAt"]
+    },
+    "MatchEvent": {
+      "title": "MatchEvent",
+      "description": "Goal, card, or substitution event in a match.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Parent match ID." },
+        "leagueId": { "type": "string", "description": "Parent league ID." },
+        "leagueOwnerId": { "type": "string", "description": "Organizer UID." },
+        "teamId": { "type": "string", "description": "Team ID." },
+        "teamName": { "type": "string", "description": "Team name." },
+        "playerId": { "type": "string", "description": "Player document ID or empty if team-level." },
+        "playerName": { "type": "string", "description": "Primary player name." },
+        "secondaryPlayerName": { "type": "string", "description": "Optional secondary player name (substitution/assist)." },
+        "eventType": { "type": "string", "description": "Event category.", "enum": ["GOAL", "YELLOW_CARD", "RED_CARD", "SUBSTITUTION"] },
+        "minute": { "type": "integer", "description": "Match minute (1-130)." },
+        "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["matchId", "leagueId", "leagueOwnerId", "teamId", "teamName", "playerId", "playerName", "eventType", "minute", "visibility", "createdAt"]
+    },
+    "MatchComment": {
+      "title": "MatchComment",
+      "description": "Live fan chat message attached to a match.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Parent match ID." },
+        "authorId": { "type": "string", "description": "Firebase Auth UID of the comment author." },
+        "authorName": { "type": "string", "description": "Display name of the author." },
+        "message": { "type": "string", "description": "Comment body." },
+        "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["matchId", "authorId", "authorName", "message", "visibility", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile and XP statistics."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Shared football teams keyed deterministically by normalized name for global uniqueness."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Team roster players owned by the parent team's owner."
+    },
+    "/leagues/{leagueId}": {
+      "schema": { "$ref": "#/entities/League" },
+      "description": "Shared championships and cup brackets."
+    },
+    "/league_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/LeagueRequest" },
+      "description": "Requests from team owners to join championships."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Planned, live, and finished matches within leagues."
+    },
+    "/match_events/{eventId}": {
+      "schema": { "$ref": "#/entities/MatchEvent" },
+      "description": "Chronological match events (goals, yellow/red cards, substitutions)."
+    },
+    "/match_comments/{commentId}": {
+      "schema": { "$ref": "#/entities/MatchComment" },
+      "description": "Live fan chat comments per match."
+    }
+  }
+}

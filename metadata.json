@@ -1,0 +1,6 @@
+{
+  "name": "Футбол Live",
+  "description": "Приложение для управления футбольными командами, составами, чемпионатами, кубковыми сетками и онлайн-наблюдения за матчами.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

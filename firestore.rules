@@ -1,0 +1,316 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 1000000 &&
+             data.level is int && data.level >= 1 && data.level <= 100 &&
+             data.teamsCreated is int && data.teamsCreated >= 0 && data.teamsCreated <= 1000 &&
+             data.leaguesCreated is int && data.leaguesCreated >= 0 && data.leaguesCreated <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTeam(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 40 &&
+             data.normalizedName is string && data.normalizedName.size() >= 2 && data.normalizedName.size() <= 40 &&
+             data.city is string && data.city.size() >= 1 && data.city.size() <= 40 &&
+             data.crestColorHex is string && data.crestColorHex.size() == 7 && data.crestColorHex.matches('^#[0-9A-Fa-f]{6}$') &&
+             data.crestIcon is string && data.crestIcon in ['SHIELD', 'TROPHY', 'STAR', 'BOLT', 'FLAME', 'CROWN', 'BALL'] &&
+             (!('logoBase64' in data) || (data.logoBase64 is string && data.logoBase64.size() <= 80000)) &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlayer(data) {
+      return isValidId(data.teamId) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 40 &&
+             data.jerseyNumber is int && data.jerseyNumber >= 1 && data.jerseyNumber <= 99 &&
+             data.position is string && data.position in ['GK', 'DEF', 'MID', 'FWD'] &&
+             data.rating is int && data.rating >= 50 && data.rating <= 99 &&
+             (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 80000)) &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeague(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 50 &&
+             data.season is string && data.season.size() >= 1 && data.season.size() <= 30 &&
+             data.format is string && data.format in ['LEAGUE', 'CUP'] &&
+             data.roundsMode is string && data.roundsMode in ['SINGLE', 'DOUBLE'] &&
+             data.teamIds is list && data.teamIds.size() <= 32 &&
+             (data.teamIds.size() == 0 || (data.teamIds[0] is string && data.teamIds[0].size() <= 128)) &&
+             data.status is string && data.status in ['OPEN', 'ACTIVE', 'FINISHED'] &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeagueRequest(data) {
+      return isValidId(data.leagueId) &&
+             data.leagueOwnerId is string && data.leagueOwnerId.size() >= 1 && data.leagueOwnerId.size() <= 128 &&
+             data.leagueName is string && data.leagueName.size() >= 2 && data.leagueName.size() <= 50 &&
+             isValidId(data.teamId) &&
+             data.teamOwnerId is string && data.teamOwnerId.size() >= 1 && data.teamOwnerId.size() <= 128 &&
+             data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 40 &&
+             data.status is string && data.status in ['PENDING', 'ACCEPTED', 'REJECTED'] &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMatch(data) {
+      return isValidId(data.leagueId) &&
+             data.leagueOwnerId is string && data.leagueOwnerId.size() >= 1 && data.leagueOwnerId.size() <= 128 &&
+             data.leagueName is string && data.leagueName.size() >= 2 && data.leagueName.size() <= 50 &&
+             isValidId(data.homeTeamId) &&
+             isValidId(data.awayTeamId) &&
+             data.homeTeamId != data.awayTeamId &&
+             data.homeTeamName is string && data.homeTeamName.size() >= 2 && data.homeTeamName.size() <= 40 &&
+             data.awayTeamName is string && data.awayTeamName.size() >= 2 && data.awayTeamName.size() <= 40 &&
+             data.homeScore is int && data.homeScore >= 0 && data.homeScore <= 99 &&
+             data.awayScore is int && data.awayScore >= 0 && data.awayScore <= 99 &&
+             data.status is string && data.status in ['PLANNED', 'LIVE', 'FINISHED'] &&
+             data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 64 &&
+             data.roundLabel is string && data.roundLabel.size() >= 1 && data.roundLabel.size() <= 40 &&
+             data.minute is int && data.minute >= 0 && data.minute <= 130 &&
+             (!('penaltyWinnerTeamId' in data) || (data.penaltyWinnerTeamId is string && data.penaltyWinnerTeamId.size() >= 1 && data.penaltyWinnerTeamId.size() <= 128)) &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMatchEvent(data) {
+      return isValidId(data.matchId) &&
+             isValidId(data.leagueId) &&
+             data.leagueOwnerId is string && data.leagueOwnerId.size() >= 1 && data.leagueOwnerId.size() <= 128 &&
+             isValidId(data.teamId) &&
+             data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 40 &&
+             data.playerId is string && data.playerId.size() <= 128 &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40 &&
+             (!('secondaryPlayerName' in data) || (data.secondaryPlayerName is string && data.secondaryPlayerName.size() >= 1 && data.secondaryPlayerName.size() <= 40)) &&
+             data.eventType is string && data.eventType in ['GOAL', 'YELLOW_CARD', 'RED_CARD', 'SUBSTITUTION'] &&
+             data.minute is int && data.minute >= 1 && data.minute <= 130 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMatchComment(data) {
+      return isValidId(data.matchId) &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 300 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'xp', 'level', 'teamsCreated', 'leaguesCreated', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'xp', 'level', 'teamsCreated', 'leaguesCreated', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'xp', 'level', 'teamsCreated', 'leaguesCreated', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /teams/{teamId} {
+      allow get: if isSignedIn() && isValidId(teamId) && (existing().visibility == 'public' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(teamId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'ownerName', 'name', 'normalizedName', 'city', 'crestColorHex', 'crestIcon', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'ownerName', 'name', 'normalizedName', 'city', 'crestColorHex', 'crestIcon', 'logoBase64', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidTeam(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(teamId) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().name == existing().name &&
+                       incoming().normalizedName == existing().normalizedName &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTeam(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'city', 'crestColorHex', 'crestIcon', 'logoBase64', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(teamId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /players/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId) && (existing().visibility == 'public' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(playerId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['teamId', 'ownerId', 'name', 'jerseyNumber', 'position', 'rating', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['teamId', 'ownerId', 'name', 'jerseyNumber', 'position', 'rating', 'photoBase64', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidPlayer(incoming()) &&
+                       exists(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
+                       get(/databases/$(database)/documents/teams/$(incoming().teamId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn() &&
+                       isValidId(playerId) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().teamId == existing().teamId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidPlayer(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'jerseyNumber', 'position', 'rating', 'photoBase64', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(playerId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /leagues/{leagueId} {
+      allow get: if isSignedIn() && isValidId(leagueId) && (existing().visibility == 'public' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(leagueId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'ownerName', 'name', 'season', 'format', 'roundsMode', 'teamIds', 'status', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'ownerName', 'name', 'season', 'format', 'roundsMode', 'teamIds', 'status', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidLeague(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(leagueId) &&
+                       existing().ownerId == request.auth.uid &&
+                       existing().status != 'FINISHED' &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidLeague(incoming()) &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['teamIds', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'season', 'roundsMode', 'teamIds', 'status', 'updatedAt'])
+                       );
+      allow delete: if isSignedIn() && isValidId(leagueId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /league_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().visibility == 'public' || existing().teamOwnerId == request.auth.uid || existing().leagueOwnerId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.teamOwnerId == request.auth.uid || resource.data.leagueOwnerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().teamOwnerId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['leagueId', 'leagueOwnerId', 'leagueName', 'teamId', 'teamOwnerId', 'teamName', 'status', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['leagueId', 'leagueOwnerId', 'leagueName', 'teamId', 'teamOwnerId', 'teamName', 'status', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidLeagueRequest(incoming()) &&
+                       exists(/databases/$(database)/documents/leagues/$(incoming().leagueId)) &&
+                       get(/databases/$(database)/documents/leagues/$(incoming().leagueId)).data.ownerId == incoming().leagueOwnerId &&
+                       exists(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
+                       get(/databases/$(database)/documents/teams/$(incoming().teamId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       existing().leagueOwnerId == request.auth.uid &&
+                       existing().status == 'PENDING' &&
+                       incoming().status in ['ACCEPTED', 'REJECTED'] &&
+                       incoming().leagueId == existing().leagueId &&
+                       incoming().leagueOwnerId == existing().leagueOwnerId &&
+                       incoming().teamId == existing().teamId &&
+                       incoming().teamOwnerId == existing().teamOwnerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidLeagueRequest(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(requestId) && (existing().teamOwnerId == request.auth.uid || existing().leagueOwnerId == request.auth.uid);
+    }
+
+    match /matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && (existing().visibility == 'public' || existing().leagueOwnerId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.leagueOwnerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(matchId) &&
+                       incoming().leagueOwnerId == request.auth.uid &&
+                       incoming().keys().hasAll(['leagueId', 'leagueOwnerId', 'leagueName', 'homeTeamId', 'awayTeamId', 'homeTeamName', 'awayTeamName', 'homeScore', 'awayScore', 'status', 'roundNumber', 'roundLabel', 'minute', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['leagueId', 'leagueOwnerId', 'leagueName', 'homeTeamId', 'awayTeamId', 'homeTeamName', 'awayTeamName', 'homeScore', 'awayScore', 'status', 'roundNumber', 'roundLabel', 'minute', 'penaltyWinnerTeamId', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidMatch(incoming()) &&
+                       exists(/databases/$(database)/documents/leagues/$(incoming().leagueId)) &&
+                       get(/databases/$(database)/documents/leagues/$(incoming().leagueId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn() &&
+                       isValidId(matchId) &&
+                       existing().leagueOwnerId == request.auth.uid &&
+                       existing().status != 'FINISHED' &&
+                       incoming().leagueId == existing().leagueId &&
+                       incoming().leagueOwnerId == existing().leagueOwnerId &&
+                       incoming().homeTeamId == existing().homeTeamId &&
+                       incoming().awayTeamId == existing().awayTeamId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidMatch(incoming()) &&
+                       (
+                         (existing().status == 'PLANNED' && incoming().status == 'LIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'minute', 'updatedAt'])) ||
+                         (existing().status == 'LIVE' && incoming().status == 'LIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['homeScore', 'awayScore', 'minute', 'updatedAt'])) ||
+                         (incoming().status == 'FINISHED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'minute', 'penaltyWinnerTeamId', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(matchId) && existing().leagueOwnerId == request.auth.uid;
+    }
+
+    match /match_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (existing().visibility == 'public' || existing().leagueOwnerId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.leagueOwnerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       incoming().leagueOwnerId == request.auth.uid &&
+                       incoming().keys().hasAll(['matchId', 'leagueId', 'leagueOwnerId', 'teamId', 'teamName', 'playerId', 'playerName', 'eventType', 'minute', 'visibility', 'createdAt']) &&
+                       incoming().keys().hasOnly(['matchId', 'leagueId', 'leagueOwnerId', 'teamId', 'teamName', 'playerId', 'playerName', 'secondaryPlayerName', 'eventType', 'minute', 'visibility', 'createdAt']) &&
+                       isValidMatchEvent(incoming()) &&
+                       exists(/databases/$(database)/documents/matches/$(incoming().matchId)) &&
+                       get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.leagueOwnerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().leagueOwnerId == request.auth.uid;
+    }
+
+    match /match_comments/{commentId} {
+      allow get: if isSignedIn() && isValidId(commentId) && (existing().visibility == 'public' || existing().authorId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.authorId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(commentId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['matchId', 'authorId', 'authorName', 'message', 'visibility', 'createdAt']) &&
+                       incoming().keys().hasOnly(['matchId', 'authorId', 'authorName', 'message', 'visibility', 'createdAt']) &&
+                       isValidMatchComment(incoming()) &&
+                       exists(/databases/$(database)/documents/matches/$(incoming().matchId));
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(commentId) && existing().authorId == request.auth.uid;
+    }
+  }
+}
