@@ -20,15 +20,19 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare keystore & build APK
         run: |
-          GRADLEW_PATH=$(find . -maxdepth 3 -name "gradlew" | head -n 1)
-          if [ -z "$GRADLEW_PATH" ]; then
-            echo "ОШИБКА: файл gradlew не найден! Проверьте, что загружены все папки и файлы проекта."
+          echo "=== Файлы в репозитории ==="
+          find . -maxdepth 3 -not -path '*/.git*'
+          SETTINGS_PATH=$(find . -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS_PATH" ]; then
+            echo "ОШИБКА: проект не загружен в репозиторий (settings.gradle.kts не найден)."
             exit 1
           fi
-          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          PROJECT_DIR=$(dirname "$SETTINGS_PATH")
           cd "$PROJECT_DIR"
           [ -f ".env.example" ] || touch .env.example
           if [ -f "debug.keystore.base64" ]; then
@@ -41,8 +45,12 @@ jobs:
           fi
           echo "=== Скопируйте SHA1 и добавьте в Firebase Console ==="
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ -f "gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
