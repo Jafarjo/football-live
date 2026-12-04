@@ -104,17 +104,10 @@ fun MatchesHubScreen(
       }
     }
 
-  val teamsMap = remember(data.teams) { data.teams.associateBy { it.id } }
+  val teamsMap = data.teamsMap
+  val goalsByMatch = data.goalsByMatch
   val liveCount = remember(data.matches) {
     data.matches.count { MatchStatus.safeValueOf(it.status) == MatchStatus.LIVE }
-  }
-  val goalsByMatch = remember(data.events) {
-    data.events
-      .filter { MatchEventType.safeValueOf(it.eventType) == MatchEventType.GOAL }
-      .groupBy { it.matchId }
-      .mapValues { (_, list) ->
-        list.sortedBy { it.minute }.joinToString(", ") { "${it.playerName} (${it.minute}')" }
-      }
   }
 
   val q = searchQuery.trim().lowercase()
@@ -131,7 +124,8 @@ fun MatchesHubScreen(
         q.isEmpty() ||
           m.homeTeamName.lowercase().contains(q) ||
           m.awayTeamName.lowercase().contains(q) ||
-          m.leagueName.lowercase().contains(q)
+          m.leagueName.lowercase().contains(q) ||
+          (m.stadium?.lowercase()?.contains(q) == true)
       statusOk && searchOk
     }
   }
@@ -146,9 +140,7 @@ fun MatchesHubScreen(
     else data.leagues.filter { it.name.lowercase().contains(q) || it.season.lowercase().contains(q) }.take(4)
   }
 
-  val allPlayerStats = remember(data.players, data.events, data.matches) {
-    viewModel.computePlayersWithStats(data.players, data.events, data.matches)
-  }
+  val allPlayerStats = data.allPlayerStats
   val leaderboardRows = remember(allPlayerStats, leaderboardMode) {
     when (leaderboardMode) {
       LeaderboardMode.SCORERS ->

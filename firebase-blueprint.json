@@ -109,6 +109,9 @@
         "roundLabel": { "type": "string", "description": "Round label (e.g. Тур 1, Финал)." },
         "minute": { "type": "integer", "description": "Current match minute." },
         "penaltyWinnerTeamId": { "type": "string", "description": "Optional cup penalty winner team ID." },
+        "matchDate": { "type": "string", "description": "Optional scheduled match date (e.g. 15.12.2026)." },
+        "matchTime": { "type": "string", "description": "Optional scheduled kickoff time (e.g. 15:00)." },
+        "stadium": { "type": "string", "description": "Optional stadium or pitch name." },
         "visibility": { "type": "string", "description": "Visibility scope.", "enum": ["public"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }

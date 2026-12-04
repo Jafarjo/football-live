@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CupStage
 import com.example.data.League
 import com.example.data.LeagueFormat
 import com.example.data.LeagueStatus
@@ -73,8 +75,10 @@ import com.example.data.MatchStatus
 import com.example.data.RequestStatus
 import com.example.data.RoundsMode
 import com.example.data.Team
+import com.example.data.TournamentPresets
 import com.example.ui.FootballDashboardData
 import com.example.ui.FootballViewModel
+import com.example.ui.components.CupBracketTreeView
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.MatchScoreCard
 import com.example.ui.components.PlayerAvatarBadge
@@ -292,9 +296,26 @@ private fun CreateLeagueDialog(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        Text("Быстрый шаблон", style = MaterialTheme.typography.labelLarge)
+        OutlinedButton(
+          onClick = {
+            name = TournamentPresets.VAHDAT_CUP_NAME
+            format = LeagueFormat.CUP
+            season = "2026"
+          },
+          modifier = Modifier.fillMaxWidth().testTag("preset_vahdat_cup_button"),
+        ) {
+          Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = TrophyGold, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(
+            text = "Ҷоми Раиси Шаҳри Ваҳдат (1/16)",
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
         OutlinedTextField(
           value = name,
-          onValueChange = { name = it },
+          onValueChange = { if (it.length <= 80) name = it },
           label = { Text("Название чемпионата") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("league_name_input"),
@@ -333,7 +354,7 @@ private fun CreateLeagueDialog(
 
         if (allTeams.isNotEmpty()) {
           Text("Добавить команды (${selectedTeams.size})", style = MaterialTheme.typography.labelLarge)
-          allTeams.take(16).forEach { team ->
+          allTeams.take(32).forEach { team ->
             val checked = selectedTeams.contains(team.id)
             Row(
               modifier =
@@ -401,7 +422,7 @@ fun LeagueDetailScreen(
 
   val isOwner = league.ownerId == viewModel.currentUserId
   val format = LeagueFormat.safeValueOf(league.format)
-  val teamsMap = remember(data.teams) { data.teams.associateBy { it.id } }
+  val teamsMap = data.teamsMap
   val participatingTeams = remember(league.teamIds, teamsMap) {
     league.teamIds.mapNotNull { teamsMap[it] }
   }
@@ -415,7 +436,7 @@ fun LeagueDetailScreen(
     viewModel.computeStandings(league, data.teams, leagueMatches)
   }
 
-  val playersMap = remember(data.players) { data.players.associateBy { it.id } }
+  val playersMap = data.playersMap
 
   val topScorers = remember(data.events, leagueId) {
     data.events
@@ -427,6 +448,8 @@ fun LeagueDetailScreen(
   }
 
   var selectedTab by remember { mutableIntStateOf(0) }
+  var bracketTreeMode by remember { mutableStateOf(true) }
+  var selectedStageRound by remember { mutableStateOf<Int?>(null) }
   var showAddMatchDialog by remember { mutableStateOf(false) }
   var showAddTeamDialog by remember { mutableStateOf(false) }
   var showJoinDialog by remember { mutableStateOf(false) }
@@ -516,14 +539,14 @@ fun LeagueDetailScreen(
                   EmptyStateCard(
                     icon = Icons.Filled.EmojiEvents,
                     title = "Сетка кубка ещё не создана",
-                    subtitle = "Добавь 2, 4 или 8 команд и сформируй сетку плей-офф.",
+                    subtitle = "Добавь 2, 4, 8, 16 или 32 команды (до 1/16 финала) и сформируй сетку плей-офф.",
                   )
                 }
                 if (isOwner && participatingTeams.size >= 2) {
                   item {
                     Button(
                       onClick = { viewModel.generateSchedule(league, participatingTeams) },
-                      modifier = Modifier.fillMaxWidth(),
+                      modifier = Modifier.fillMaxWidth().testTag("generate_cup_bracket_button"),
                     ) {
                       Icon(Icons.Filled.CalendarMonth, contentDescription = null)
                       Spacer(Modifier.width(6.dp))
@@ -532,18 +555,74 @@ fun LeagueDetailScreen(
                   }
                 }
               } else {
-                byRound.forEach { (_, roundMatches) ->
-                  val label = roundMatches.firstOrNull()?.roundLabel ?: "Раунд"
-                  item {
-                    Text(label.uppercase(), style = MaterialTheme.typography.titleMedium, color = TrophyGold)
-                  }
-                  items(roundMatches, key = { it.id }) { m ->
-                    MatchScoreCard(
-                      match = m,
-                      homeTeam = teamsMap[m.homeTeamId],
-                      awayTeam = teamsMap[m.awayTeamId],
-                      onClick = { onOpenMatch(m.id) },
+                item {
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                      selected = bracketTreeMode,
+                      onClick = { bracketTreeMode = true },
+                      label = { Text("Сетка") },
+                      modifier = Modifier.testTag("cup_view_tree_chip"),
                     )
+                    FilterChip(
+                      selected = !bracketTreeMode,
+                      onClick = { bracketTreeMode = false },
+                      label = { Text("Список") },
+                      modifier = Modifier.testTag("cup_view_list_chip"),
+                    )
+                  }
+                }
+
+                if (bracketTreeMode) {
+                  item(key = "cup_bracket_tree") {
+                    CupBracketTreeView(
+                      matches = leagueMatches,
+                      teamsMap = teamsMap,
+                      onOpenMatch = onOpenMatch,
+                    )
+                  }
+                } else {
+                  val presentRounds = byRound.keys
+                  val stageChips = CupStage.entries.filter { presentRounds.contains(it.roundNumber.toLong()) }
+                  if (stageChips.size > 1) {
+                    item {
+                      Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        FilterChip(
+                          selected = selectedStageRound == null,
+                          onClick = { selectedStageRound = null },
+                          label = { Text("Все") },
+                        )
+                        stageChips.forEach { st ->
+                          FilterChip(
+                            selected = selectedStageRound == st.roundNumber,
+                            onClick = { selectedStageRound = st.roundNumber },
+                            label = { Text(st.shortLabel) },
+                          )
+                        }
+                      }
+                    }
+                  }
+
+                  val displayedRounds =
+                    if (selectedStageRound == null) byRound
+                    else byRound.filterKeys { it == selectedStageRound!!.toLong() }
+
+                  displayedRounds.forEach { (_, roundMatches) ->
+                    val label = roundMatches.firstOrNull()?.roundLabel ?: "Раунд"
+                    item {
+                      Text(label.uppercase(), style = MaterialTheme.typography.titleMedium, color = TrophyGold)
+                    }
+                    items(roundMatches, key = { it.id }) { m ->
+                      MatchScoreCard(
+                        match = m,
+                        homeTeam = teamsMap[m.homeTeamId],
+                        awayTeam = teamsMap[m.awayTeamId],
+                        goalSummary = data.goalsByMatch[m.id],
+                        onClick = { onOpenMatch(m.id) },
+                      )
+                    }
                   }
                 }
               }
@@ -721,6 +800,7 @@ fun LeagueDetailScreen(
                   match = m,
                   homeTeam = teamsMap[m.homeTeamId],
                   awayTeam = teamsMap[m.awayTeamId],
+                  goalSummary = data.goalsByMatch[m.id],
                   onClick = { onOpenMatch(m.id) },
                 )
               }
@@ -884,7 +964,14 @@ fun LeagueDetailScreen(
   if (showAddMatchDialog && participatingTeams.size >= 2) {
     var home by remember { mutableStateOf(participatingTeams[0]) }
     var away by remember { mutableStateOf(participatingTeams[1]) }
-    var roundLabel by remember { mutableStateOf("Тур 1") }
+    var roundNumber by remember { mutableIntStateOf(1) }
+    var roundLabel by remember {
+      mutableStateOf(if (format == LeagueFormat.CUP) CupStage.ROUND_OF_32.labelRu else "Тур 1")
+    }
+    var matchDate by remember { mutableStateOf("") }
+    var matchTime by remember { mutableStateOf("") }
+    var stadium by remember { mutableStateOf("") }
+
     AlertDialog(
       onDismissRequest = { showAddMatchDialog = false },
       title = { Text("Новый матч") },
@@ -893,13 +980,68 @@ fun LeagueDetailScreen(
           modifier = Modifier.verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          if (format == LeagueFormat.CUP) {
+            Text("Стадия плей-офф", style = MaterialTheme.typography.labelLarge)
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              CupStage.entries.forEach { stage ->
+                FilterChip(
+                  selected = roundNumber == stage.roundNumber,
+                  onClick = {
+                    roundNumber = stage.roundNumber
+                    roundLabel = stage.labelRu
+                  },
+                  label = { Text(stage.shortLabel) },
+                )
+              }
+            }
+          }
           OutlinedTextField(
             value = roundLabel,
-            onValueChange = { roundLabel = it },
+            onValueChange = { if (it.length <= 40) roundLabel = it },
             label = { Text("Тур / стадия") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = matchDate,
+              onValueChange = { if (it.length <= 20) matchDate = it },
+              label = { Text("Дата") },
+              placeholder = { Text("15.12.2026") },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("add_match_date_input"),
+            )
+            OutlinedTextField(
+              value = matchTime,
+              onValueChange = { if (it.length <= 10) matchTime = it },
+              label = { Text("Время") },
+              placeholder = { Text("15:00") },
+              singleLine = true,
+              modifier = Modifier.weight(0.8f).testTag("add_match_time_input"),
+            )
+          }
+          OutlinedTextField(
+            value = stadium,
+            onValueChange = { if (it.length <= 60) stadium = it },
+            label = { Text("Стадион") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("add_match_stadium_input"),
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            TournamentPresets.STADIUM_SUGGESTIONS.forEach { s ->
+              FilterChip(
+                selected = stadium.trim() == s,
+                onClick = { stadium = s },
+                label = { Text(s, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+              )
+            }
+          }
           Text("Хозяева", style = MaterialTheme.typography.labelLarge)
           participatingTeams.forEach { t ->
             FilterChip(
@@ -921,10 +1063,20 @@ fun LeagueDetailScreen(
       confirmButton = {
         Button(
           onClick = {
-            viewModel.createSingleMatch(league, home, away, roundLabel)
+            viewModel.createSingleMatch(
+              league = league,
+              home = home,
+              away = away,
+              roundLabel = roundLabel,
+              roundNumber = roundNumber,
+              matchDate = matchDate.trim().takeIf { it.isNotEmpty() },
+              matchTime = matchTime.trim().takeIf { it.isNotEmpty() },
+              stadium = stadium.trim().takeIf { it.isNotEmpty() },
+            )
             showAddMatchDialog = false
           },
           enabled = home.id != away.id,
+          modifier = Modifier.testTag("confirm_add_match_button"),
         ) { Text("Добавить") }
       },
       dismissButton = { TextButton(onClick = { showAddMatchDialog = false }) { Text("Отмена") } },

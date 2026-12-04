@@ -10,6 +10,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
@@ -19,10 +20,44 @@ import com.example.R
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object ImageLogoHelper {
-  private const val MAX_DIMENSION_PX = 160
-  private const val MAX_BASE64_LENGTH = 70_000
+  private const val MAX_DIMENSION_PX = 128
+  private const val MAX_BASE64_LENGTH = 50_000
+
+  private data class CacheKey(
+    val length: Int,
+    val hash: Int,
+    val head: String,
+    val tail: String,
+  )
+
+  private val bitmapCache = object : LruCache<CacheKey, ImageBitmap>(180) {}
+
+  private fun cacheKeyFor(base64: String): CacheKey =
+    CacheKey(
+      length = base64.length,
+      hash = base64.hashCode(),
+      head = base64.take(16),
+      tail = base64.takeLast(16),
+    )
+
+  fun getCachedBitmap(base64: String?): ImageBitmap? {
+    if (base64.isNullOrBlank()) return null
+    val key = cacheKeyFor(base64)
+    return synchronized(bitmapCache) { bitmapCache.get(key) }
+  }
+
+  suspend fun encodeUriToBase64Async(context: Context, uri: Uri): String? =
+    withContext(Dispatchers.IO) { encodeUriToBase64(context, uri) }
+
+  suspend fun decodeBase64Async(base64: String?): ImageBitmap? {
+    if (base64.isNullOrBlank()) return null
+    getCachedBitmap(base64)?.let { return it }
+    return withContext(Dispatchers.Default) { decodeBase64ToImageBitmap(base64) }
+  }
 
   fun encodeUriToBase64(context: Context, uri: Uri): String? {
     return try {
@@ -58,7 +93,7 @@ object ImageLogoHelper {
           decoded
         }
 
-      var quality = 80
+      var quality = 76
       var encoded = ""
       while (quality >= 35) {
         val baos = ByteArrayOutputStream()
@@ -77,10 +112,14 @@ object ImageLogoHelper {
 
   fun decodeBase64ToImageBitmap(base64: String?): ImageBitmap? {
     if (base64.isNullOrBlank()) return null
+    val key = cacheKeyFor(base64)
+    synchronized(bitmapCache) { bitmapCache.get(key) }?.let { return it }
     return try {
       val bytes = Base64.decode(base64, Base64.DEFAULT)
       val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-      bmp.asImageBitmap()
+      val img = bmp.asImageBitmap()
+      synchronized(bitmapCache) { bitmapCache.put(key, img) }
+      img
     } catch (_: Exception) {
       null
     }

@@ -76,6 +76,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.firestoreSettings
+import com.google.firebase.firestore.persistentCacheSettings
 
 object Routes {
   const val MATCHES = "matches"
@@ -167,6 +169,17 @@ fun AppContent() {
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                try {
+                  db.firestoreSettings = firestoreSettings {
+                    setLocalCacheSettings(
+                      persistentCacheSettings {
+                        setSizeBytes(100L * 1024L * 1024L)
+                      }
+                    )
+                  }
+                } catch (_: IllegalStateException) {
+                  // Firestore instance already active with settings configured
+                }
                 FootballViewModel(FootballRepository(db), uid)
               }
             },

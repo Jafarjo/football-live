@@ -69,7 +69,7 @@ service cloud.firestore {
     function isValidLeague(data) {
       return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
              data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
-             data.name is string && data.name.size() >= 2 && data.name.size() <= 50 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
              data.season is string && data.season.size() >= 1 && data.season.size() <= 30 &&
              data.format is string && data.format in ['LEAGUE', 'CUP'] &&
              data.roundsMode is string && data.roundsMode in ['SINGLE', 'DOUBLE'] &&
@@ -84,7 +84,7 @@ service cloud.firestore {
     function isValidLeagueRequest(data) {
       return isValidId(data.leagueId) &&
              data.leagueOwnerId is string && data.leagueOwnerId.size() >= 1 && data.leagueOwnerId.size() <= 128 &&
-             data.leagueName is string && data.leagueName.size() >= 2 && data.leagueName.size() <= 50 &&
+             data.leagueName is string && data.leagueName.size() >= 2 && data.leagueName.size() <= 80 &&
              isValidId(data.teamId) &&
              data.teamOwnerId is string && data.teamOwnerId.size() >= 1 && data.teamOwnerId.size() <= 128 &&
              data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 40 &&
@@ -97,7 +97,7 @@ service cloud.firestore {
     function isValidMatch(data) {
       return isValidId(data.leagueId) &&
              data.leagueOwnerId is string && data.leagueOwnerId.size() >= 1 && data.leagueOwnerId.size() <= 128 &&
-             data.leagueName is string && data.leagueName.size() >= 2 && data.leagueName.size() <= 50 &&
+             data.leagueName is string && data.leagueName.size() >= 2 && data.leagueName.size() <= 80 &&
              isValidId(data.homeTeamId) &&
              isValidId(data.awayTeamId) &&
              data.homeTeamId != data.awayTeamId &&
@@ -110,6 +110,9 @@ service cloud.firestore {
              data.roundLabel is string && data.roundLabel.size() >= 1 && data.roundLabel.size() <= 40 &&
              data.minute is int && data.minute >= 0 && data.minute <= 130 &&
              (!('penaltyWinnerTeamId' in data) || (data.penaltyWinnerTeamId is string && data.penaltyWinnerTeamId.size() >= 1 && data.penaltyWinnerTeamId.size() <= 128)) &&
+             (!('matchDate' in data) || (data.matchDate is string && data.matchDate.size() >= 1 && data.matchDate.size() <= 20)) &&
+             (!('matchTime' in data) || (data.matchTime is string && data.matchTime.size() >= 1 && data.matchTime.size() <= 10)) &&
+             (!('stadium' in data) || (data.stadium is string && data.stadium.size() >= 1 && data.stadium.size() <= 60)) &&
              data.visibility == 'public' &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -167,7 +170,9 @@ service cloud.firestore {
                        incoming().ownerId == request.auth.uid &&
                        incoming().keys().hasAll(['ownerId', 'ownerName', 'name', 'normalizedName', 'city', 'crestColorHex', 'crestIcon', 'visibility', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['ownerId', 'ownerName', 'name', 'normalizedName', 'city', 'crestColorHex', 'crestIcon', 'logoBase64', 'visibility', 'createdAt', 'updatedAt']) &&
-                       isValidTeam(incoming());
+                       isValidTeam(incoming()) &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.teamsCreated == 0;
       allow update: if isSignedIn() &&
                        isValidId(teamId) &&
                        existing().ownerId == request.auth.uid &&
@@ -262,7 +267,7 @@ service cloud.firestore {
                        isValidId(matchId) &&
                        incoming().leagueOwnerId == request.auth.uid &&
                        incoming().keys().hasAll(['leagueId', 'leagueOwnerId', 'leagueName', 'homeTeamId', 'awayTeamId', 'homeTeamName', 'awayTeamName', 'homeScore', 'awayScore', 'status', 'roundNumber', 'roundLabel', 'minute', 'visibility', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['leagueId', 'leagueOwnerId', 'leagueName', 'homeTeamId', 'awayTeamId', 'homeTeamName', 'awayTeamName', 'homeScore', 'awayScore', 'status', 'roundNumber', 'roundLabel', 'minute', 'penaltyWinnerTeamId', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['leagueId', 'leagueOwnerId', 'leagueName', 'homeTeamId', 'awayTeamId', 'homeTeamName', 'awayTeamName', 'homeScore', 'awayScore', 'status', 'roundNumber', 'roundLabel', 'minute', 'penaltyWinnerTeamId', 'matchDate', 'matchTime', 'stadium', 'visibility', 'createdAt', 'updatedAt']) &&
                        isValidMatch(incoming()) &&
                        exists(/databases/$(database)/documents/leagues/$(incoming().leagueId)) &&
                        get(/databases/$(database)/documents/leagues/$(incoming().leagueId)).data.ownerId == request.auth.uid;
@@ -277,6 +282,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        isValidMatch(incoming()) &&
                        (
+                         (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['matchDate', 'matchTime', 'stadium', 'roundLabel', 'roundNumber', 'updatedAt'])) ||
                          (existing().status == 'PLANNED' && incoming().status == 'LIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'minute', 'updatedAt'])) ||
                          (existing().status == 'LIVE' && incoming().status == 'LIVE' && incoming().diff(existing()).affectedKeys().hasOnly(['homeScore', 'awayScore', 'minute', 'updatedAt'])) ||
                          (incoming().status == 'FINISHED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'homeScore', 'awayScore', 'minute', 'penaltyWinnerTeamId', 'updatedAt']))

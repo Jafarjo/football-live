@@ -44,6 +44,22 @@ function nowPast() {
   return new Date(Date.now() - 2000);
 }
 
+async function seedProfile(db, uid, displayName, teamsCreated = 0) {
+  const ts = nowPast();
+  await assertSucceeds(
+    db.collection("users").doc(uid).set({
+      userId: uid,
+      displayName,
+      xp: 100,
+      level: 1,
+      teamsCreated,
+      leaguesCreated: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+}
+
 test("Unauthenticated users cannot read or write any collection", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("teams").where("visibility", "==", "public").get());
@@ -103,10 +119,29 @@ test("User profiles are strictly isolated and reject shadow fields and future ti
   );
 });
 
-test("Teams enforce global uniqueness by ID, owner-only updates, and query alignment", async () => {
+test("Teams enforce global uniqueness by ID, strict 1-team-per-user limit, owner-only updates, and query alignment", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = nowPast();
+
+  // Without user profile, team creation fails
+  await assertFails(
+    aliceDb.collection("teams").doc("team_no_profile").set({
+      ownerId: ALICE_UID,
+      ownerName: "Alice",
+      name: "No Profile FC",
+      normalizedName: "no profile fc",
+      city: "Ваҳдат",
+      crestColorHex: "#E53935",
+      crestIcon: "SHIELD",
+      visibility: "public",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await seedProfile(aliceDb, ALICE_UID, "Alice", 0);
+  await seedProfile(bobDb, BOB_UID, "Bob", 0);
 
   await assertSucceeds(
     aliceDb.collection("teams").doc("team_spartak").set({
@@ -117,6 +152,28 @@ test("Teams enforce global uniqueness by ID, owner-only updates, and query align
       city: "Москва",
       crestColorHex: "#E53935",
       crestIcon: "SHIELD",
+      visibility: "public",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Mark Alice's teamsCreated = 1 (matching app transaction), then verify 2nd team is rejected
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      teamsCreated: 1,
+      updatedAt: nowPast(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("teams").doc("team_second").set({
+      ownerId: ALICE_UID,
+      ownerName: "Alice",
+      name: "Вторая Команда",
+      normalizedName: "вторая команда",
+      city: "Ваҳдат",
+      crestColorHex: "#B6F34A",
+      crestIcon: "STAR",
       visibility: "public",
       createdAt: ts,
       updatedAt: ts,
@@ -181,6 +238,8 @@ test("Players enforce Parent Gate ownership on parent team", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = nowPast();
+
+  await seedProfile(aliceDb, ALICE_UID, "Alice", 0);
 
   await assertSucceeds(
     aliceDb.collection("teams").doc("team_alpha").set({
@@ -255,6 +314,9 @@ test("Leagues, join requests, matches, events, and fan chat enforce lifecycle an
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = nowPast();
 
+  await seedProfile(aliceDb, ALICE_UID, "Alice", 0);
+  await seedProfile(bobDb, BOB_UID, "Bob", 0);
+
   await assertSucceeds(
     aliceDb.collection("teams").doc("team_a").set({
       ownerId: ALICE_UID,
@@ -288,9 +350,9 @@ test("Leagues, join requests, matches, events, and fan chat enforce lifecycle an
     aliceDb.collection("leagues").doc("league_1").set({
       ownerId: ALICE_UID,
       ownerName: "Alice",
-      name: "Кубок Города",
+      name: "Мусобиқаи Ҷоми Раиси Шаҳри Ваҳдат",
       season: "2026",
-      format: "LEAGUE",
+      format: "CUP",
       roundsMode: "SINGLE",
       teamIds: ["team_a"],
       status: "OPEN",
@@ -346,12 +408,12 @@ test("Leagues, join requests, matches, events, and fan chat enforce lifecycle an
     })
   );
 
-  // Match lifecycle
+  // Match lifecycle with schedule metadata (date, time, stadium)
   await assertSucceeds(
     aliceDb.collection("matches").doc("match_1").set({
       leagueId: "league_1",
       leagueOwnerId: ALICE_UID,
-      leagueName: "Кубок Города",
+      leagueName: "Мусобиқаи Ҷоми Раиси Шаҳри Ваҳдат",
       homeTeamId: "team_a",
       awayTeamId: "team_b",
       homeTeamName: "Team A",
@@ -360,11 +422,31 @@ test("Leagues, join requests, matches, events, and fan chat enforce lifecycle an
       awayScore: 0,
       status: "PLANNED",
       roundNumber: 1,
-      roundLabel: "Тур 1",
+      roundLabel: "1/16 финала",
       minute: 0,
+      matchDate: "15.12.2026",
+      matchTime: "15:00",
+      stadium: "Стадиони марказии Ваҳдат",
       visibility: "public",
       createdAt: ts,
       updatedAt: ts,
+    })
+  );
+
+  // Organizer can update schedule metadata while planned
+  await assertSucceeds(
+    aliceDb.collection("matches").doc("match_1").update({
+      matchTime: "16:30",
+      stadium: "Стадиони «Хайр»",
+      updatedAt: nowPast(),
+    })
+  );
+
+  // Reject oversized stadium name (> 60 chars)
+  await assertFails(
+    aliceDb.collection("matches").doc("match_1").update({
+      stadium: "С".repeat(65),
+      updatedAt: nowPast(),
     })
   );
 

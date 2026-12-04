@@ -97,6 +97,24 @@ enum class MatchEventType(val labelRu: String) {
   }
 }
 
+enum class CupStage(val roundNumber: Int, val labelRu: String, val shortLabel: String) {
+  ROUND_OF_32(1, "1/16 финала", "1/16"),
+  ROUND_OF_16(2, "1/8 финала", "1/8"),
+  QUARTER_FINAL(3, "1/4 финала", "1/4"),
+  SEMI_FINAL(4, "Полуфинал", "1/2"),
+  FINAL(5, "Финал", "Финал");
+}
+
+object TournamentPresets {
+  const val VAHDAT_CUP_NAME = "Мусобиқаи Ҷоми Раиси Шаҳри Ваҳдат"
+  const val DEFAULT_CITY = "Ваҳдат"
+  val STADIUM_SUGGESTIONS = listOf(
+    "Стадиони марказии Ваҳдат",
+    "Стадиони «Хайр»",
+    "Майдони варзишии Ҷавонон",
+  )
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -195,6 +213,9 @@ data class FootballMatch(
   val roundLabel: String = "Тур 1",
   val minute: Long = 0L,
   val penaltyWinnerTeamId: String? = null,
+  val matchDate: String? = null,
+  val matchTime: String? = null,
+  val stadium: String? = null,
   val visibility: String = "public",
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,

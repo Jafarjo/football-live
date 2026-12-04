@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -79,17 +80,20 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.auth.signOut
+import com.example.data.CupStage
 import com.example.data.FootballMatch
 import com.example.data.LeagueFormat
 import com.example.data.MatchComment
 import com.example.data.MatchEventType
 import com.example.data.MatchStatus
 import com.example.data.Player
+import com.example.data.TournamentPresets
 import com.example.ui.FootballDashboardData
 import com.example.ui.FootballViewModel
 import com.example.ui.UiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LiveBadge
+import com.example.ui.components.MatchScheduleMetaRow
 import com.example.ui.components.PlayerAvatarBadge
 import com.example.ui.components.TeamLogoBadge
 import com.example.ui.theme.LiveCoral
@@ -148,11 +152,12 @@ fun MatchDetailScreen(
     return
   }
 
-  val teamsMap = remember(data.teams) { data.teams.associateBy { it.id } }
-  val playersMap = remember(data.players) { data.players.associateBy { it.id } }
+  val teamsMap = data.teamsMap
+  val playersMap = data.playersMap
   val homeTeam = teamsMap[match.homeTeamId]
   val awayTeam = teamsMap[match.awayTeamId]
   val league = data.leagues.firstOrNull { it.id == match.leagueId }
+  val isCupMatch = league != null && LeagueFormat.safeValueOf(league.format) == LeagueFormat.CUP
   val leagueMatches = remember(data.matches, match.leagueId) {
     data.matches.filter { it.leagueId == match.leagueId }
   }
@@ -164,6 +169,7 @@ fun MatchDetailScreen(
 
   var pendingEventType by remember { mutableStateOf<MatchEventType?>(null) }
   var showPenaltyDialog by remember { mutableStateOf(false) }
+  var showScheduleDialog by remember { mutableStateOf(false) }
   var commentInput by remember { mutableStateOf("") }
 
   Scaffold(
@@ -276,6 +282,14 @@ fun MatchDetailScreen(
               }
             }
 
+            if (!match.matchDate.isNullOrBlank() || !match.matchTime.isNullOrBlank() || !match.stadium.isNullOrBlank()) {
+              MatchScheduleMetaRow(
+                matchDate = match.matchDate,
+                matchTime = match.matchTime,
+                stadium = match.stadium,
+              )
+            }
+
             if (!match.penaltyWinnerTeamId.isNullOrBlank()) {
               val penWinner =
                 if (match.penaltyWinnerTeamId == match.homeTeamId) match.homeTeamName else match.awayTeamName
@@ -299,6 +313,14 @@ fun MatchDetailScreen(
           ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
               Text("ПАНЕЛЬ ОРГАНИЗАТОРА", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+              OutlinedButton(
+                onClick = { showScheduleDialog = true },
+                modifier = Modifier.fillMaxWidth().testTag("edit_match_schedule_button"),
+              ) {
+                Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Дата / время / стадион")
+              }
               if (status == MatchStatus.PLANNED) {
                 Button(
                   onClick = { viewModel.startMatch(match.id) },
@@ -526,8 +548,8 @@ fun MatchDetailScreen(
     RecordEventDialog(
       match = match,
       eventType = type,
-      homePlayers = data.players.filter { it.teamId == match.homeTeamId },
-      awayPlayers = data.players.filter { it.teamId == match.awayTeamId },
+      homePlayers = data.playersByTeam[match.homeTeamId].orEmpty(),
+      awayPlayers = data.playersByTeam[match.awayTeamId].orEmpty(),
       onDismiss = { pendingEventType = null },
       onSave = { teamId, teamName, playerId, playerName, secondaryName, minute ->
         viewModel.recordMatchEvent(
@@ -570,6 +592,99 @@ fun MatchDetailScreen(
       },
       confirmButton = {},
       dismissButton = { TextButton(onClick = { showPenaltyDialog = false }) { Text("Отмена") } },
+    )
+  }
+
+  if (showScheduleDialog) {
+    var dateInput by remember(match.id) { mutableStateOf(match.matchDate ?: "") }
+    var timeInput by remember(match.id) { mutableStateOf(match.matchTime ?: "") }
+    var stadiumInput by remember(match.id) { mutableStateOf(match.stadium ?: "") }
+    var roundNumInput by remember(match.id) { mutableStateOf(match.roundNumber.toInt()) }
+    var roundLabelInput by remember(match.id) { mutableStateOf(match.roundLabel) }
+
+    AlertDialog(
+      onDismissRequest = { showScheduleDialog = false },
+      title = { Text("Дата, время и стадион") },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (isCupMatch) {
+            Text("Стадия кубка", style = MaterialTheme.typography.labelLarge)
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              CupStage.entries.forEach { st ->
+                FilterChip(
+                  selected = roundNumInput == st.roundNumber,
+                  onClick = {
+                    roundNumInput = st.roundNumber
+                    roundLabelInput = st.labelRu
+                  },
+                  label = { Text(st.shortLabel) },
+                )
+              }
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = dateInput,
+              onValueChange = { if (it.length <= 20) dateInput = it },
+              label = { Text("Дата") },
+              placeholder = { Text("15.12.2026") },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("edit_schedule_date_input"),
+            )
+            OutlinedTextField(
+              value = timeInput,
+              onValueChange = { if (it.length <= 10) timeInput = it },
+              label = { Text("Время") },
+              placeholder = { Text("15:00") },
+              singleLine = true,
+              modifier = Modifier.weight(0.8f).testTag("edit_schedule_time_input"),
+            )
+          }
+          OutlinedTextField(
+            value = stadiumInput,
+            onValueChange = { if (it.length <= 60) stadiumInput = it },
+            label = { Text("Стадион") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("edit_schedule_stadium_input"),
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            TournamentPresets.STADIUM_SUGGESTIONS.forEach { s ->
+              FilterChip(
+                selected = stadiumInput.trim() == s,
+                onClick = { stadiumInput = s },
+                label = { Text(s, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            viewModel.updateMatchSchedule(
+              matchId = match.id,
+              matchDate = dateInput.trim().takeIf { it.isNotEmpty() },
+              matchTime = timeInput.trim().takeIf { it.isNotEmpty() },
+              stadium = stadiumInput.trim().takeIf { it.isNotEmpty() },
+              roundNumber = if (isCupMatch) roundNumInput else null,
+              roundLabel = if (isCupMatch) roundLabelInput else null,
+            ) {
+              showScheduleDialog = false
+            }
+          },
+          modifier = Modifier.testTag("save_match_schedule_button"),
+        ) { Text("Сохранить") }
+      },
+      dismissButton = { TextButton(onClick = { showScheduleDialog = false }) { Text("Отмена") } },
     )
   }
 }

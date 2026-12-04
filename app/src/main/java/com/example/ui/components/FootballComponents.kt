@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +22,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Shield
@@ -35,15 +40,15 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -96,8 +101,16 @@ fun TeamLogoBadge(
   size: Dp = 44.dp,
   modifier: Modifier = Modifier,
 ) {
-  val decodedBitmap = remember(team?.logoBase64) {
-    ImageLogoHelper.decodeBase64ToImageBitmap(team?.logoBase64)
+  val rawLogo = team?.logoBase64
+  val decodedBitmap by produceState(
+    initialValue = ImageLogoHelper.getCachedBitmap(rawLogo),
+    key1 = rawLogo,
+  ) {
+    if (value == null && !rawLogo.isNullOrBlank()) {
+      value = ImageLogoHelper.decodeBase64Async(rawLogo)
+    } else if (rawLogo.isNullOrBlank()) {
+      value = null
+    }
   }
   val bgColor = parseColorHex(team?.crestColorHex ?: "#233252")
   val icon = CrestIcon.safeValueOf(team?.crestIcon ?: CrestIcon.SHIELD.name)
@@ -111,9 +124,10 @@ fun TeamLogoBadge(
         .border(1.5.dp, bgColor.copy(alpha = 0.7f), CircleShape),
     contentAlignment = Alignment.Center,
   ) {
-    if (decodedBitmap != null) {
+    val bmp = decodedBitmap
+    if (bmp != null) {
       Image(
-        bitmap = decodedBitmap,
+        bitmap = bmp,
         contentDescription = stringResource(R.string.cd_team_logo) + " " + fallbackName,
         modifier = Modifier.fillMaxSize().clip(CircleShape),
         contentScale = ContentScale.Crop,
@@ -136,8 +150,16 @@ fun PlayerAvatarBadge(
   size: Dp = 42.dp,
   modifier: Modifier = Modifier,
 ) {
-  val decodedBitmap = remember(player?.photoBase64) {
-    ImageLogoHelper.decodeBase64ToImageBitmap(player?.photoBase64)
+  val rawPhoto = player?.photoBase64
+  val decodedBitmap by produceState(
+    initialValue = ImageLogoHelper.getCachedBitmap(rawPhoto),
+    key1 = rawPhoto,
+  ) {
+    if (value == null && !rawPhoto.isNullOrBlank()) {
+      value = ImageLogoHelper.decodeBase64Async(rawPhoto)
+    } else if (rawPhoto.isNullOrBlank()) {
+      value = null
+    }
   }
   val number = player?.jerseyNumber ?: fallbackNumber
 
@@ -150,9 +172,10 @@ fun PlayerAvatarBadge(
         .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape),
     contentAlignment = Alignment.Center,
   ) {
-    if (decodedBitmap != null) {
+    val bmp = decodedBitmap
+    if (bmp != null) {
       Image(
-        bitmap = decodedBitmap,
+        bitmap = bmp,
         contentDescription = stringResource(R.string.cd_player_photo) + (player?.name?.let { " $it" } ?: ""),
         modifier = Modifier.fillMaxSize().clip(CircleShape),
         contentScale = ContentScale.Crop,
@@ -478,8 +501,17 @@ fun MatchScoreCard(
         }
       }
 
-      if (!goalSummary.isNullOrBlank()) {
+      if (!match.matchDate.isNullOrBlank() || !match.matchTime.isNullOrBlank() || !match.stadium.isNullOrBlank()) {
         Spacer(Modifier.height(10.dp))
+        MatchScheduleMetaRow(
+          matchDate = match.matchDate,
+          matchTime = match.matchTime,
+          stadium = match.stadium,
+        )
+      }
+
+      if (!goalSummary.isNullOrBlank()) {
+        Spacer(Modifier.height(8.dp))
         Text(
           text = "Голы: $goalSummary",
           style = MaterialTheme.typography.labelSmall,
@@ -489,6 +521,187 @@ fun MatchScoreCard(
         )
       }
     }
+  }
+}
+
+@Composable
+fun MatchScheduleMetaRow(
+  matchDate: String?,
+  matchTime: String?,
+  stadium: String?,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (!matchDate.isNullOrBlank()) {
+      SchedulePill(icon = Icons.Filled.CalendarToday, text = matchDate)
+    }
+    if (!matchTime.isNullOrBlank()) {
+      SchedulePill(icon = Icons.Filled.AccessTime, text = matchTime)
+    }
+    if (!stadium.isNullOrBlank()) {
+      SchedulePill(icon = Icons.Filled.LocationOn, text = stadium)
+    }
+  }
+}
+
+@Composable
+private fun SchedulePill(icon: ImageVector, text: String) {
+  Surface(
+    shape = RoundedCornerShape(999.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(12.dp),
+      )
+      Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
+fun CupBracketTreeView(
+  matches: List<FootballMatch>,
+  teamsMap: Map<String, Team>,
+  onOpenMatch: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val rounds = matches.groupBy { it.roundNumber }.toSortedMap()
+  Row(
+    modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(14.dp),
+    verticalAlignment = Alignment.Top,
+  ) {
+    rounds.forEach { (_, roundMatches) ->
+      val stageTitle = roundMatches.firstOrNull()?.roundLabel ?: "Раунд"
+      Column(
+        modifier = Modifier.width(220.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Surface(
+          shape = MaterialTheme.shapes.small,
+          color = TrophyGold.copy(alpha = 0.16f),
+          border = BorderStroke(1.dp, TrophyGold.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "${stageTitle.uppercase()} (${roundMatches.size})",
+            style = MaterialTheme.typography.labelLarge,
+            color = TrophyGold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
+          )
+        }
+        roundMatches.forEach { m ->
+          val st = MatchStatus.safeValueOf(m.status)
+          val homeWon =
+            st == MatchStatus.FINISHED &&
+              (m.homeScore > m.awayScore || m.penaltyWinnerTeamId == m.homeTeamId)
+          val awayWon =
+            st == MatchStatus.FINISHED &&
+              (m.awayScore > m.homeScore || m.penaltyWinnerTeamId == m.awayTeamId)
+          Card(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable { onOpenMatch(m.id) },
+            shape = MaterialTheme.shapes.small,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            border = BorderStroke(
+              1.dp,
+              if (st == MatchStatus.LIVE) LiveCoral.copy(alpha = 0.7f)
+              else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+            ),
+          ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              BracketTeamLine(
+                team = teamsMap[m.homeTeamId],
+                name = m.homeTeamName,
+                score = if (st == MatchStatus.PLANNED) "—" else m.homeScore.toString(),
+                highlighted = homeWon,
+                isPenaltyWin = m.penaltyWinnerTeamId == m.homeTeamId,
+              )
+              HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+              BracketTeamLine(
+                team = teamsMap[m.awayTeamId],
+                name = m.awayTeamName,
+                score = if (st == MatchStatus.PLANNED) "—" else m.awayScore.toString(),
+                highlighted = awayWon,
+                isPenaltyWin = m.penaltyWinnerTeamId == m.awayTeamId,
+              )
+              val meta = listOfNotNull(m.matchDate, m.matchTime, m.stadium).filter { it.isNotBlank() }.joinToString(" • ")
+              if (st == MatchStatus.LIVE) {
+                Text(
+                  text = "LIVE ${m.minute}'",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = LiveCoral,
+                  fontWeight = FontWeight.Bold,
+                )
+              } else if (meta.isNotBlank()) {
+                Text(
+                  text = meta,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun BracketTeamLine(
+  team: Team?,
+  name: String,
+  score: String,
+  highlighted: Boolean,
+  isPenaltyWin: Boolean,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    TeamLogoBadge(team = team, fallbackName = name, size = 22.dp)
+    Text(
+      text = if (isPenaltyWin) "$name (П)" else name,
+      style = MaterialTheme.typography.bodyMedium,
+      fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
+      color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    Text(
+      text = score,
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.Bold,
+      color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
   }
 }
 

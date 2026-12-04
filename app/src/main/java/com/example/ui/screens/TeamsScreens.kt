@@ -41,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -58,7 +59,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +80,8 @@ import com.example.data.CrestIcon
 import com.example.data.Player
 import com.example.data.PlayerPosition
 import com.example.data.Team
+import com.example.data.TeamStats
+import com.example.data.TournamentPresets
 import com.example.ui.FootballDashboardData
 import com.example.ui.FootballViewModel
 import com.example.ui.components.EmptyStateCard
@@ -87,6 +92,7 @@ import com.example.ui.components.crestVector
 import com.example.ui.components.parseColorHex
 import com.example.ui.theme.TrophyGold
 import com.example.util.ImageLogoHelper
+import kotlinx.coroutines.launch
 
 private val CREST_COLORS = listOf(
   "#B6F34A",
@@ -109,7 +115,9 @@ fun TeamsListScreen(
   var showCreateDialog by remember { mutableStateOf(false) }
   var editingTeam by remember { mutableStateOf<Team?>(null) }
 
-  val playersByTeam = remember(data.players) { data.players.groupBy { it.teamId } }
+  val playersByTeam = data.playersByTeam
+  val myTeam = data.myTeam
+  val canCreateTeam = myTeam == null && (data.userProfile?.teamsCreated ?: 0L) == 0L
 
   val filteredTeams = remember(data.teams, searchQuery, onlyMine, viewModel.currentUserId) {
     data.teams.filter { team ->
@@ -126,13 +134,15 @@ fun TeamsListScreen(
   Scaffold(
     modifier = modifier.fillMaxSize(),
     floatingActionButton = {
-      FloatingActionButton(
-        onClick = { showCreateDialog = true },
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.testTag("add_team_fab"),
-      ) {
-        Icon(Icons.Filled.Add, contentDescription = "Создать команду")
+      if (canCreateTeam) {
+        FloatingActionButton(
+          onClick = { showCreateDialog = true },
+          containerColor = MaterialTheme.colorScheme.primary,
+          contentColor = MaterialTheme.colorScheme.onPrimary,
+          modifier = Modifier.testTag("add_team_fab"),
+        ) {
+          Icon(Icons.Filled.Add, contentDescription = "Создать команду")
+        }
       }
     },
   ) { innerPadding ->
@@ -148,10 +158,67 @@ fun TeamsListScreen(
           color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-          text = "Уникальные названия для всех игроков",
+          text = "Уникальные названия • Лимит: 1 команда на аккаунт",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+      }
+
+      if (myTeam != null) {
+        item(key = "pinned_my_team") {
+          val myRosterCount = playersByTeam[myTeam.id]?.size ?: 0
+          val myStats = data.teamStatsMap[myTeam.id] ?: TeamStats()
+          Surface(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .clickable { onOpenTeam(myTeam.id) }
+                .testTag("pinned_my_team_card"),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              TeamLogoBadge(team = myTeam, fallbackName = myTeam.name, size = 54.dp)
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "МОЯ КОМАНДА",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = myTeam.name,
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = "${myTeam.city} • Игроков: $myRosterCount • Очки: ${myStats.points}",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                  text = "Лимит: 1 команда на аккаунт • Нажми, чтобы открыть состав",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              IconButton(
+                onClick = { editingTeam = myTeam },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_my_team_pinned"),
+              ) {
+                Icon(Icons.Filled.Edit, contentDescription = "Редактировать команду")
+              }
+            }
+          }
+        }
       }
 
       item {
@@ -178,8 +245,8 @@ fun TeamsListScreen(
             selected = onlyMine,
             onClick = { onlyMine = true },
             label = {
-              val mineCount = data.teams.count { it.ownerId == viewModel.currentUserId }
-              Text("Мои ($mineCount)")
+              val mineCount = if (myTeam != null) 1 else 0
+              Text("Моя ($mineCount)")
             },
             modifier = Modifier.testTag("teams_filter_mine"),
           )
@@ -191,15 +258,15 @@ fun TeamsListScreen(
           EmptyStateCard(
             icon = Icons.Filled.Shield,
             title = "Команды не найдены",
-            subtitle = "Нажми «+», чтобы зарегистрировать свой футбольный клуб с логотипом.",
+            subtitle =
+              if (canCreateTeam) "Нажми «+», чтобы зарегистрировать свой футбольный клуб (1 раз на аккаунт)."
+              else "Измени поисковый запрос или фильтр.",
           )
         }
       } else {
         items(filteredTeams, key = { it.id }) { team ->
           val rosterCount = playersByTeam[team.id]?.size ?: 0
-          val stats = remember(team.id, data.matches) {
-            viewModel.computeTeamStats(team.id, data.matches)
-          }
+          val stats = data.teamStatsMap[team.id] ?: TeamStats()
           val isOwner = team.ownerId == viewModel.currentUserId
           Card(
             modifier =
@@ -315,6 +382,7 @@ fun TeamEditorDialog(
   onSave: (name: String, city: String, colorHex: String, icon: CrestIcon, logoBase64: String?, clearLogo: Boolean) -> Unit,
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var name by remember(existingTeam) { mutableStateOf(existingTeam?.name ?: "") }
   var city by remember(existingTeam) { mutableStateOf(existingTeam?.city ?: "") }
   var colorHex by remember(existingTeam) { mutableStateOf(existingTeam?.crestColorHex ?: CREST_COLORS.first()) }
@@ -324,24 +392,39 @@ fun TeamEditorDialog(
   var logoBase64 by remember(existingTeam) { mutableStateOf(existingTeam?.logoBase64) }
   var clearLogo by remember { mutableStateOf(false) }
   var logoError by remember { mutableStateOf<String?>(null) }
+  var isEncoding by remember { mutableStateOf(false) }
 
   val photoPicker =
     rememberLauncherForActivityResult(
       contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
       if (uri != null) {
-        val encoded = ImageLogoHelper.encodeUriToBase64(context, uri)
-        if (encoded != null) {
-          logoBase64 = encoded
-          clearLogo = false
-          logoError = null
-        } else {
-          logoError = "Не удалось сжать выбранное изображение"
+        isEncoding = true
+        logoError = null
+        scope.launch {
+          val encoded = ImageLogoHelper.encodeUriToBase64Async(context, uri)
+          isEncoding = false
+          if (encoded != null) {
+            logoBase64 = encoded
+            clearLogo = false
+          } else {
+            logoError = "Не удалось сжать выбранное изображение"
+          }
         }
       }
     }
 
-  val previewBitmap = remember(logoBase64) { ImageLogoHelper.decodeBase64ToImageBitmap(logoBase64) }
+  val previewBitmap by produceState(
+    initialValue = ImageLogoHelper.getCachedBitmap(logoBase64),
+    key1 = logoBase64,
+  ) {
+    value =
+      if (!logoBase64.isNullOrBlank()) {
+        ImageLogoHelper.getCachedBitmap(logoBase64) ?: ImageLogoHelper.decodeBase64Async(logoBase64)
+      } else {
+        null
+      }
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -363,7 +446,7 @@ fun TeamEditorDialog(
           label = { Text("Название команды") },
           supportingText = {
             Text(
-              if (existingTeam == null) "Уникально — другой игрок не сможет занять это имя"
+              if (existingTeam == null) "Уникально • Можно создать только 1 команду"
               else "Уникальное имя команды зафиксировано"
             )
           },
@@ -378,6 +461,14 @@ fun TeamEditorDialog(
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("team_city_input"),
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FilterChip(
+            selected = city.trim() == TournamentPresets.DEFAULT_CITY,
+            onClick = { city = TournamentPresets.DEFAULT_CITY },
+            label = { Text(TournamentPresets.DEFAULT_CITY) },
+            modifier = Modifier.testTag("team_city_preset_vahdat"),
+          )
+        }
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -392,20 +483,25 @@ fun TeamEditorDialog(
                 .border(2.dp, parseColorHex(colorHex), CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            if (previewBitmap != null) {
-              Image(
-                bitmap = previewBitmap,
-                contentDescription = stringResource(R.string.cd_team_logo),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-              )
-            } else {
-              Icon(
-                imageVector = crestVector(crestIcon),
-                contentDescription = null,
-                tint = parseColorHex(colorHex),
-                modifier = Modifier.size(30.dp),
-              )
+            val bmp = previewBitmap
+            when {
+              isEncoding -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+              bmp != null -> {
+                Image(
+                  bitmap = bmp,
+                  contentDescription = stringResource(R.string.cd_team_logo),
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+              }
+              else -> {
+                Icon(
+                  imageVector = crestVector(crestIcon),
+                  contentDescription = null,
+                  tint = parseColorHex(colorHex),
+                  modifier = Modifier.size(30.dp),
+                )
+              }
             }
           }
           Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -415,13 +511,14 @@ fun TeamEditorDialog(
                   PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
               },
+              enabled = !isEncoding,
               modifier = Modifier.testTag("pick_team_logo_button"),
             ) {
               Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(6.dp))
-              Text("Лого из галереи")
+              Text(if (isEncoding) "Сжатие..." else "Лого из галереи")
             }
-            if (logoBase64 != null) {
+            if (logoBase64 != null && !isEncoding) {
               TextButton(
                 onClick = {
                   logoBase64 = null
@@ -476,7 +573,7 @@ fun TeamEditorDialog(
     confirmButton = {
       Button(
         onClick = { onSave(name, city, colorHex, crestIcon, logoBase64, clearLogo) },
-        enabled = name.trim().length >= 2 && city.trim().isNotEmpty(),
+        enabled = !isEncoding && name.trim().length >= 2 && city.trim().isNotEmpty(),
         modifier = Modifier.testTag("save_team_button"),
       ) {
         Text(if (existingTeam == null) "Создать" else "Сохранить")
@@ -497,7 +594,7 @@ fun TeamDetailScreen(
   onBack: () -> Unit,
   onOpenMatch: (String) -> Unit,
 ) {
-  val team = data.teams.firstOrNull { it.id == teamId }
+  val team = data.teamsMap[teamId]
   if (team == null) {
     Scaffold(
       topBar = {
@@ -519,12 +616,11 @@ fun TeamDetailScreen(
   }
 
   val isOwner = team.ownerId == viewModel.currentUserId
-  val teamsMap = remember(data.teams) { data.teams.associateBy { it.id } }
-  val teamPlayers = remember(data.players, teamId) { data.players.filter { it.teamId == teamId } }
-  val playerStats = remember(teamPlayers, data.events, data.matches) {
-    viewModel.computePlayersWithStats(teamPlayers, data.events, data.matches)
+  val teamsMap = data.teamsMap
+  val playerStats = remember(data.allPlayerStats, teamId) {
+    data.allPlayerStats.filter { it.player.teamId == teamId }
   }
-  val teamStats = remember(teamId, data.matches) { viewModel.computeTeamStats(teamId, data.matches) }
+  val teamStats = data.teamStatsMap[teamId] ?: TeamStats()
   val teamMatches = remember(teamId, data.matches) {
     data.matches.filter { it.homeTeamId == teamId || it.awayTeamId == teamId }
   }
@@ -732,6 +828,7 @@ fun TeamDetailScreen(
             match = m,
             homeTeam = teamsMap[m.homeTeamId],
             awayTeam = teamsMap[m.awayTeamId],
+            goalSummary = data.goalsByMatch[m.id],
             onClick = { onOpenMatch(m.id) },
           )
         }
@@ -810,6 +907,7 @@ private fun PlayerEditorDialog(
   onSave: (name: String, jerseyNumber: Int, position: PlayerPosition, rating: Int, photoBase64: String?, clearPhoto: Boolean) -> Unit,
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var name by remember(existingPlayer) { mutableStateOf(existingPlayer?.name ?: "") }
   var numberText by remember(existingPlayer) { mutableStateOf((existingPlayer?.jerseyNumber ?: 10L).toString()) }
   var ratingText by remember(existingPlayer) { mutableStateOf((existingPlayer?.rating ?: 78L).toString()) }
@@ -819,27 +917,42 @@ private fun PlayerEditorDialog(
   var photoBase64 by remember(existingPlayer) { mutableStateOf(existingPlayer?.photoBase64) }
   var clearPhoto by remember { mutableStateOf(false) }
   var photoError by remember { mutableStateOf<String?>(null) }
+  var isEncoding by remember { mutableStateOf(false) }
 
   val photoPicker =
     rememberLauncherForActivityResult(
       contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
       if (uri != null) {
-        val encoded = ImageLogoHelper.encodeUriToBase64(context, uri)
-        if (encoded != null) {
-          photoBase64 = encoded
-          clearPhoto = false
-          photoError = null
-        } else {
-          photoError = "Не удалось сжать фото игрока"
+        isEncoding = true
+        photoError = null
+        scope.launch {
+          val encoded = ImageLogoHelper.encodeUriToBase64Async(context, uri)
+          isEncoding = false
+          if (encoded != null) {
+            photoBase64 = encoded
+            clearPhoto = false
+          } else {
+            photoError = "Не удалось сжать фото игрока"
+          }
         }
       }
     }
 
-  val previewBitmap = remember(photoBase64) { ImageLogoHelper.decodeBase64ToImageBitmap(photoBase64) }
+  val previewBitmap by produceState(
+    initialValue = ImageLogoHelper.getCachedBitmap(photoBase64),
+    key1 = photoBase64,
+  ) {
+    value =
+      if (!photoBase64.isNullOrBlank()) {
+        ImageLogoHelper.getCachedBitmap(photoBase64) ?: ImageLogoHelper.decodeBase64Async(photoBase64)
+      } else {
+        null
+      }
+  }
   val parsedNumber = numberText.toIntOrNull()
   val parsedRating = ratingText.toIntOrNull()
-  val valid = name.trim().length >= 2 && parsedNumber != null && parsedNumber in 1..99 && parsedRating != null && parsedRating in 50..99
+  val valid = !isEncoding && name.trim().length >= 2 && parsedNumber != null && parsedNumber in 1..99 && parsedRating != null && parsedRating in 50..99
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -862,20 +975,25 @@ private fun PlayerEditorDialog(
                 .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            if (previewBitmap != null) {
-              Image(
-                bitmap = previewBitmap,
-                contentDescription = stringResource(R.string.cd_player_photo),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-              )
-            } else {
-              Text(
-                text = (parsedNumber ?: 10).toString(),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-              )
+            val bmp = previewBitmap
+            when {
+              isEncoding -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+              bmp != null -> {
+                Image(
+                  bitmap = bmp,
+                  contentDescription = stringResource(R.string.cd_player_photo),
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+              }
+              else -> {
+                Text(
+                  text = (parsedNumber ?: 10).toString(),
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
             }
           }
           Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -885,13 +1003,14 @@ private fun PlayerEditorDialog(
                   PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
               },
+              enabled = !isEncoding,
               modifier = Modifier.testTag("pick_player_photo_button"),
             ) {
               Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(6.dp))
-              Text("Фото игрока")
+              Text(if (isEncoding) "Сжатие..." else "Фото игрока")
             }
-            if (photoBase64 != null) {
+            if (photoBase64 != null && !isEncoding) {
               TextButton(
                 onClick = {
                   photoBase64 = null

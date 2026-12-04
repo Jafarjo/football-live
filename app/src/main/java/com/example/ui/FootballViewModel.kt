@@ -26,6 +26,7 @@ import com.example.data.friendlyFirestoreMessage
 import com.example.util.MatchNotificationHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +40,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -57,6 +60,13 @@ data class FootballDashboardData(
   val requests: List<LeagueRequest> = emptyList(),
   val matches: List<FootballMatch> = emptyList(),
   val events: List<MatchEvent> = emptyList(),
+  val teamsMap: Map<String, Team> = emptyMap(),
+  val playersMap: Map<String, Player> = emptyMap(),
+  val playersByTeam: Map<String, List<Player>> = emptyMap(),
+  val goalsByMatch: Map<String, String> = emptyMap(),
+  val teamStatsMap: Map<String, TeamStats> = emptyMap(),
+  val allPlayerStats: List<PlayerStats> = emptyList(),
+  val myTeam: Team? = null,
 )
 
 class FootballViewModel(
@@ -103,35 +113,61 @@ class FootballViewModel(
 
   private val coreStreams: Flow<Triple<UserProfile?, List<Team>, List<Player>>> =
     combine(
-      repository.observeUserProfile(),
+      repository.observeUserProfile().onStart { emit(null) },
       repository.observeTeams(),
-      repository.observePlayers(),
+      repository.observePlayers().onStart { emit(emptyList()) },
     ) { profile, teams, players -> Triple(profile, teams, players) }
 
   private val competitionStreams: Flow<Pair<List<League>, List<LeagueRequest>>> =
     combine(
       repository.observeLeagues(),
-      repository.observeLeagueRequests(),
+      repository.observeLeagueRequests().onStart { emit(emptyList()) },
     ) { leagues, requests -> leagues to requests }
 
   private val matchStreams: Flow<Pair<List<FootballMatch>, List<MatchEvent>>> =
     combine(
       repository.observeMatches(),
-      repository.observeMatchEvents(),
+      repository.observeMatchEvents().onStart { emit(emptyList()) },
     ) { matches, events -> matches to events }
 
   val dashboardState: StateFlow<UiState<FootballDashboardData>> =
     combine(coreStreams, competitionStreams, matchStreams) { core, comp, matchPair ->
+      val teams = core.second
+      val players = core.third
+      val matches = matchPair.first
+      val events = matchPair.second
+      val teamsMap = teams.associateBy { it.id }
+      val playersMap = players.associateBy { it.id }
+      val playersByTeam = players.groupBy { it.teamId }
+      val goalsByMatch =
+        events
+          .filter { MatchEventType.safeValueOf(it.eventType) == MatchEventType.GOAL }
+          .groupBy { it.matchId }
+          .mapValues { (_, list) ->
+            list.sortedBy { it.minute }.joinToString(", ") { "${it.playerName} (${it.minute}')" }
+          }
+      val teamStatsMap = computeAllTeamStats(teams, matches)
+      val allPlayerStats = computePlayersWithStats(players, events, matches)
+      val myTeam = teams.firstOrNull { it.ownerId == currentUserId }
       FootballDashboardData(
         userProfile = core.first,
-        teams = core.second,
-        players = core.third,
+        teams = teams,
+        players = players,
         leagues = comp.first,
         requests = comp.second,
-        matches = matchPair.first,
-        events = matchPair.second,
+        matches = matches,
+        events = events,
+        teamsMap = teamsMap,
+        playersMap = playersMap,
+        playersByTeam = playersByTeam,
+        goalsByMatch = goalsByMatch,
+        teamStatsMap = teamStatsMap,
+        allPlayerStats = allPlayerStats,
+        myTeam = myTeam,
       )
-    }.toUiState("dashboard", "Не удалось загрузить данные")
+    }
+      .flowOn(Dispatchers.Default)
+      .toUiState("dashboard", "Не удалось загрузить данные")
 
   @OptIn(ExperimentalCoroutinesApi::class)
   val activeMatchComments: StateFlow<UiState<List<MatchComment>>> =
@@ -340,9 +376,32 @@ class FootballViewModel(
     }
   }
 
-  fun createSingleMatch(league: League, home: Team, away: Team, roundLabel: String) {
+  fun createSingleMatch(
+    league: League,
+    home: Team,
+    away: Team,
+    roundLabel: String,
+    roundNumber: Int = 1,
+    matchDate: String? = null,
+    matchTime: String? = null,
+    stadium: String? = null,
+  ) {
     launchAction("Матч добавлен в расписание") {
-      repository.createSingleMatch(league, home, away, roundLabel)
+      repository.createSingleMatch(league, home, away, roundLabel, roundNumber, matchDate, matchTime, stadium)
+    }
+  }
+
+  fun updateMatchSchedule(
+    matchId: String,
+    matchDate: String?,
+    matchTime: String?,
+    stadium: String?,
+    roundNumber: Int? = null,
+    roundLabel: String? = null,
+    onDone: () -> Unit = {},
+  ) {
+    launchAction("Расписание матча обновлено", onDone) {
+      repository.updateMatchSchedule(matchId, matchDate, matchTime, stadium, roundNumber, roundLabel)
     }
   }
 
@@ -494,6 +553,44 @@ class FootballViewModel(
           .thenByDescending { it.goalsFor }
           .thenBy { it.teamName.lowercase() }
       )
+  }
+
+  private fun computeAllTeamStats(
+    teams: List<Team>,
+    matches: List<FootballMatch>,
+  ): Map<String, TeamStats> {
+    val acc = mutableMapOf<String, MutableStanding>()
+    teams.forEach { t -> acc[t.id] = MutableStanding(t.id, t.name) }
+    matches
+      .filter { MatchStatus.safeValueOf(it.status) == MatchStatus.FINISHED }
+      .forEach { m ->
+        val h = acc.getOrPut(m.homeTeamId) { MutableStanding(m.homeTeamId, m.homeTeamName) }
+        val a = acc.getOrPut(m.awayTeamId) { MutableStanding(m.awayTeamId, m.awayTeamName) }
+        val hs = m.homeScore.toInt()
+        val asScore = m.awayScore.toInt()
+        h.played++; a.played++
+        h.gf += hs; h.ga += asScore
+        a.gf += asScore; a.ga += hs
+        when {
+          hs > asScore -> { h.wins++; a.losses++ }
+          asScore > hs -> { a.wins++; h.losses++ }
+          else -> { h.draws++; a.draws++ }
+        }
+      }
+    return acc.mapValues { (_, s) ->
+      val pts = s.wins * 3 + s.draws
+      val xp = s.wins * 30 + s.draws * 12 + s.gf * 5 + s.played * 10
+      TeamStats(
+        played = s.played,
+        wins = s.wins,
+        draws = s.draws,
+        losses = s.losses,
+        goalsFor = s.gf,
+        goalsAgainst = s.ga,
+        points = pts,
+        xp = xp,
+      )
+    }
   }
 
   fun computeTeamStats(teamId: String, matches: List<FootballMatch>): TeamStats {

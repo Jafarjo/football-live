@@ -263,6 +263,7 @@ class FootballRepository(
 
     return try {
       val uid = requireUserId()
+      ensureUserProfile().getOrThrow()
       val teamRef = db.collection("teams").document(teamId)
       val userRef = db.collection("users").document(uid)
       path = teamRef.path
@@ -273,6 +274,10 @@ class FootballRepository(
           throw IllegalStateException("Команда «$trimmedName» уже зарегистрирована другим пользователем!")
         }
         val userSnap = tx.get(userRef)
+        val oldTeams = userSnap.getLong("teamsCreated") ?: 0L
+        if (oldTeams >= 1L) {
+          throw IllegalStateException("Вы уже создали свою команду. Каждый пользователь может зарегистрировать только 1 команду.")
+        }
 
         val teamPayload =
           mapOf(
@@ -295,7 +300,6 @@ class FootballRepository(
           val oldXp = userSnap.getLong("xp") ?: 0L
           val newXp = oldXp + 50L
           val newLevel = (newXp / 150L) + 1L
-          val oldTeams = userSnap.getLong("teamsCreated") ?: 0L
           tx.update(
             userRef,
             mapOf(
@@ -315,7 +319,7 @@ class FootballRepository(
     } catch (e: Exception) {
       val mapped =
         if (e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true) {
-          IllegalStateException("Команда «$trimmedName» уже занята другим пользователем!")
+          IllegalStateException("Не удалось создать команду: возможно, имя «$trimmedName» занято или у вас уже есть команда.")
         } else {
           e
         }
@@ -365,8 +369,27 @@ class FootballRepository(
   suspend fun deleteTeam(teamId: String): Result<Unit> {
     val path = "teams/$teamId"
     return try {
-      requireUserId()
-      db.collection("teams").document(teamId).delete().await()
+      val uid = requireUserId()
+      val teamRef = db.collection("teams").document(teamId)
+      val userRef = db.collection("users").document(uid)
+      db.runTransaction { tx ->
+        val teamSnap = tx.get(teamRef)
+        val userSnap = tx.get(userRef)
+        if (teamSnap.exists()) {
+          tx.delete(teamRef)
+        }
+        if (userSnap.exists()) {
+          val oldTeams = userSnap.getLong("teamsCreated") ?: 0L
+          val updatedCount = (oldTeams - 1L).coerceAtLeast(0L)
+          tx.update(
+            userRef,
+            mapOf(
+              "teamsCreated" to updatedCount,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+        }
+      }.await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -485,8 +508,8 @@ class FootballRepository(
   ): Result<String> {
     val trimmedName = name.trim()
     val trimmedSeason = season.trim().ifBlank { "2026" }
-    if (trimmedName.length !in 2..50) {
-      return Result.failure(IllegalArgumentException("Название турнира: от 2 до 50 символов"))
+    if (trimmedName.length !in 2..80) {
+      return Result.failure(IllegalArgumentException("Название турнира: от 2 до 80 символов"))
     }
     val leagueId = newSafeId("lg")
     val path = "leagues/$leagueId"
@@ -640,10 +663,18 @@ class FootballRepository(
     homeTeam: Team,
     awayTeam: Team,
     roundLabel: String,
+    roundNumber: Int = 1,
+    matchDate: String? = null,
+    matchTime: String? = null,
+    stadium: String? = null,
   ): Result<String> {
     if (homeTeam.id == awayTeam.id) {
       return Result.failure(IllegalArgumentException("Выберите две разные команды"))
     }
+    val safeDate = matchDate?.trim()?.takeIf { it.isNotEmpty() }?.take(20)
+    val safeTime = matchTime?.trim()?.takeIf { it.isNotEmpty() }?.take(10)
+    val safeStadium = stadium?.trim()?.takeIf { it.isNotEmpty() }?.take(60)
+    val safeRoundNum = roundNumber.coerceIn(1, 64).toLong()
     val matchId = newSafeId("m")
     val path = "matches/$matchId"
     return try {
@@ -652,7 +683,7 @@ class FootballRepository(
         mapOf(
           "leagueId" to league.id,
           "leagueOwnerId" to uid,
-          "leagueName" to league.name,
+          "leagueName" to league.name.take(80),
           "homeTeamId" to homeTeam.id,
           "awayTeamId" to awayTeam.id,
           "homeTeamName" to homeTeam.name,
@@ -660,13 +691,16 @@ class FootballRepository(
           "homeScore" to 0L,
           "awayScore" to 0L,
           "status" to MatchStatus.PLANNED.name,
-          "roundNumber" to 1L,
-          "roundLabel" to roundLabel.trim().ifBlank { "Товарищеский тур" }.take(40),
+          "roundNumber" to safeRoundNum,
+          "roundLabel" to roundLabel.trim().ifBlank { "Тур $safeRoundNum" }.take(40),
           "minute" to 0L,
+          "matchDate" to safeDate,
+          "matchTime" to safeTime,
+          "stadium" to safeStadium,
           "visibility" to "public",
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
-        )
+        ).filterValues { it != null } as Map<String, Any>
       val batch = db.batch()
       batch.set(db.collection("matches").document(matchId), payload)
       if (league.status == LeagueStatus.OPEN.name) {
@@ -684,6 +718,43 @@ class FootballRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateMatchSchedule(
+    matchId: String,
+    matchDate: String?,
+    matchTime: String?,
+    stadium: String?,
+    roundNumber: Int? = null,
+    roundLabel: String? = null,
+  ): Result<Unit> {
+    val path = "matches/$matchId"
+    return try {
+      requireUserId()
+      val updates = mutableMapOf<String, Any>(
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+      val cleanDate = matchDate?.trim().orEmpty().take(20)
+      val cleanTime = matchTime?.trim().orEmpty().take(10)
+      val cleanStadium = stadium?.trim().orEmpty().take(60)
+      updates["matchDate"] = if (cleanDate.isNotEmpty()) cleanDate else FieldValue.delete()
+      updates["matchTime"] = if (cleanTime.isNotEmpty()) cleanTime else FieldValue.delete()
+      updates["stadium"] = if (cleanStadium.isNotEmpty()) cleanStadium else FieldValue.delete()
+      if (roundNumber != null) {
+        updates["roundNumber"] = roundNumber.coerceIn(1, 64).toLong()
+      }
+      val cleanLabel = roundLabel?.trim().orEmpty().take(40)
+      if (cleanLabel.isNotEmpty()) {
+        updates["roundLabel"] = cleanLabel
+      }
+      db.collection("matches").document(matchId).update(updates).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
       Result.failure(e)
     }
   }
@@ -774,17 +845,21 @@ class FootballRepository(
   ): Result<Int> {
     val bracketSize =
       when {
+        teams.size >= 32 -> 32
+        teams.size >= 16 -> 16
         teams.size >= 8 -> 8
         teams.size >= 4 -> 4
         teams.size >= 2 -> 2
-        else -> return Result.failure(IllegalArgumentException("Для кубка нужно 2, 4 или 8 команд"))
+        else -> return Result.failure(IllegalArgumentException("Для кубка нужно 2, 4, 8, 16 или 32 команды"))
       }
     val seeded = teams.take(bracketSize)
-    val roundLabel =
+    val (roundNumber, roundLabel) =
       when (bracketSize) {
-        8 -> "Четвертьфинал"
-        4 -> "Полуфинал"
-        else -> "Финал"
+        32 -> 1L to CupStage.ROUND_OF_32.labelRu
+        16 -> 2L to CupStage.ROUND_OF_16.labelRu
+        8 -> 3L to CupStage.QUARTER_FINAL.labelRu
+        4 -> 4L to CupStage.SEMI_FINAL.labelRu
+        else -> 5L to CupStage.FINAL.labelRu
       }
     val path = "leagues/${league.id}"
     return try {
@@ -799,7 +874,7 @@ class FootballRepository(
           mapOf(
             "leagueId" to league.id,
             "leagueOwnerId" to uid,
-            "leagueName" to league.name,
+            "leagueName" to league.name.take(80),
             "homeTeamId" to home.id,
             "awayTeamId" to away.id,
             "homeTeamName" to home.name,
@@ -807,7 +882,7 @@ class FootballRepository(
             "homeScore" to 0L,
             "awayScore" to 0L,
             "status" to MatchStatus.PLANNED.name,
-            "roundNumber" to 1L,
+            "roundNumber" to roundNumber,
             "roundLabel" to roundLabel,
             "minute" to 0L,
             "visibility" to "public",
@@ -991,8 +1066,10 @@ class FootballRepository(
             val nextRoundNum = match.roundNumber + 1L
             val nextLabel =
               when (winners.size) {
-                2 -> "Финал"
-                4 -> "Полуфинал"
+                16 -> CupStage.ROUND_OF_16.labelRu
+                8 -> CupStage.QUARTER_FINAL.labelRu
+                4 -> CupStage.SEMI_FINAL.labelRu
+                2 -> CupStage.FINAL.labelRu
                 else -> "Раунд $nextRoundNum"
               }
             for (i in 0 until winners.size step 2) {
